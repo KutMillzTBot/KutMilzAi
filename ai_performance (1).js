@@ -1365,8 +1365,8 @@ function updateDigitPredictionSummary() {
       const belowPct = 100 - abovePct;
       if (aboveBarEl) aboveBarEl.style.width = `${abovePct}%`;
       if (belowBarEl) belowBarEl.style.width = `${belowPct}%`;
-      if (aboveStatsEl) aboveStatsEl.textContent = `${aboveDigits.length} /10`;
-      if (belowStatsEl) belowStatsEl.textContent = `${10-aboveDigits.length} /10`;
+      if (aboveStatsEl) aboveStatsEl.textContent = `${abovePct.toFixed(1)}%`;
+      if (belowStatsEl) belowStatsEl.textContent = `${belowPct.toFixed(1)}%`;
     }catch(_){}
 
     // Decide prediction: prefer unique digits by percentage cutoff, otherwise allow a gap-based single signal

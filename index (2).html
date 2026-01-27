@@ -454,7 +454,16 @@ function maybeApplyHighlightFromConfirmed(){
       rawOnly: !!(localStorage.getItem('kutAiX_rawOnly') === '1'),
       statusEl: null,
       lastStatus: null,
-      start: function(){ this.statusEl = createPill(); ensureMarketMemory(); this._tick(); this.timer = setInterval(()=>this._tick(), this.interval); console.info('[KutAiX Supervisor] started'); },
+      start: function(){
+        // If API not connected yet, defer starting until connection is available
+        try{ if (!(window.kutAiX && window.kutAiX.apiConnected) && !(appState && appState.isApiConnected)){
+            const onConn = ()=>{ window.removeEventListener('kutAiX:connected', onConn); try{ this.start(); }catch(_){} };
+            window.addEventListener('kutAiX:connected', onConn);
+            console.info('[KutAiX Supervisor] start deferred until API connected');
+            return;
+        } }catch(_){ }
+        this.statusEl = createPill(); ensureMarketMemory(); this._tick(); this.timer = setInterval(()=>this._tick(), this.interval); console.info('[KutAiX Supervisor] started');
+      },
       stop: function(){ if(this.timer) clearInterval(this.timer); this.timer = null; if(this.statusEl) this.statusEl.textContent = 'Supervisor: STOP'; console.info('[KutAiX Supervisor] stopped'); },
       toggleRawOnly: function(){ this.rawOnly = !this.rawOnly; localStorage.setItem('kutAiX_rawOnly', this.rawOnly ? '1':'0'); if(this.rawOnly){ try{ if (!appState.kutAiX) appState.kutAiX = {}; appState.kutAiX.enabled = true; appState.kutAiX.disableIntegrations = true; }catch(_){} } else { try{ if (appState.kutAiX) { appState.kutAiX.disableIntegrations = false; } }catch(_){} } this._render(); },
       _render: function(){ if(!this.statusEl) this.statusEl = createPill(); const r = this.rawOnly ? 'RAW-ONLY' : 'NORMAL'; this.statusEl.textContent = `Supervisor: ${r}`; this.statusEl.style.background = this.rawOnly ? '#b45309' : '#065f46'; },
@@ -497,8 +506,33 @@ function maybeApplyHighlightFromConfirmed(){
     };
 
     window.KutSupervisor = Supervisor;
+    // Lightweight KutAiX-specific supervisor that only runs after API connects
+    try{
+      window.KutAiXSupervisor = (function(){
+        let timer = null;
+        const interval = 3000;
+        function _tick(){ try{ if (typeof updateDigitPredictionSummary === 'function') updateDigitPredictionSummary(); if (window.kutAiX && typeof window.kutAiX.selfTest === 'function') { try{ window.kutAiX.selfTest(); }catch(_){} } }catch(e){ console.warn('[KutAiXSupervisor] tick error', e); } }
+        return {
+          start: function(){ if (timer) return; if (!(window.kutAiX && window.kutAiX.apiConnected) && !(appState && appState.isApiConnected)){
+              const onConn = ()=>{ window.removeEventListener('kutAiX:connected', onConn); try{ this.start(); }catch(_){} };
+              window.addEventListener('kutAiX:connected', onConn); console.info('[KutAiXSupervisor] start deferred until API connected'); return; }
+            _tick(); timer = setInterval(_tick, interval); console.info('[KutAiXSupervisor] started'); },
+          stop: function(){ if (timer) clearInterval(timer); timer = null; console.info('[KutAiXSupervisor] stopped'); }
+        };
+      })();
+    }catch(_){ }
     // auto-start
-    try{ if (document.readyState === 'complete' || document.readyState === 'interactive') setTimeout(()=>{ Supervisor.start(); Supervisor._render(); }, 120); else document.addEventListener('DOMContentLoaded', ()=> setTimeout(()=>{ Supervisor.start(); Supervisor._render(); }, 120)); }catch(e){ console.warn('[KutAiX Supervisor] auto-start failed', e); }
+    try{
+      // Start Supervisor only after API connection to avoid overheating workers
+      const _startSupervisorNow = ()=>{ try{ Supervisor.start(); Supervisor._render(); }catch(e){ console.warn('[KutAiX Supervisor] start failed', e); } };
+      const _maybeStart = ()=>{ if (window.kutAiX && window.kutAiX.apiConnected) { _startSupervisorNow(); } else {
+        // wait for explicit API connected event
+        const onConnected = ()=>{ window.removeEventListener('kutAiX:connected', onConnected); setTimeout(_startSupervisorNow, 100); };
+        window.addEventListener('kutAiX:connected', onConnected);
+      }};
+      if (document.readyState === 'complete' || document.readyState === 'interactive') setTimeout(_maybeStart, 120);
+      else document.addEventListener('DOMContentLoaded', ()=> setTimeout(_maybeStart, 120));
+    }catch(e){ console.warn('[KutAiX Supervisor] auto-start setup failed', e); }
   })();
 </script>
 
@@ -10893,6 +10927,8 @@ function handleResponse(res){
 
       // Mark API as connected and show success popup
       appState.isApiConnected = true;
+      // expose a global flag and dispatch an event so supervisors/workers can start safely
+      try{ window.kutAiX = window.kutAiX || {}; window.kutAiX.apiConnected = true; window.dispatchEvent(new Event('kutAiX:connected')); }catch(_){ }
       // Auto-load persisted KutMilz state (if any) when API connects
       try{ if (window.loadKutMilzState) { const ok = window.loadKutMilzState(); if (ok) logLine('Loaded persisted KutMilz state on API connect'); } }catch(e){ logLine('Auto-load state failed: '+e.message); }
       // Attempt to fetch a local `calibration.json` and apply it (useful when served from same folder)
@@ -11685,6 +11721,7 @@ function enterTrade(direction, stake, tradeSymbol = appState.symbol, skipGuards 
     now: Date.now()
   };
   if (!skipGuards){
+    // 1) Core AI guard (regime, volatility, overtrading)
     const decision = aiLayer.shouldAllowTrade(ctx);
     if (!decision.allow) {
       aiLayer.lastBlockReason = decision.reason || "AI blocked (enterTrade)";
@@ -11697,6 +11734,50 @@ function enterTrade(direction, stake, tradeSymbol = appState.symbol, skipGuards 
     if (decision.cooldownMs) {
       aiLayer.cooldownExtraUntil = Math.max(aiLayer.cooldownExtraUntil, Date.now() + decision.cooldownMs);
     }
+
+    // 2) Digits-focused analysis (only when KutAiX / DIGITS is active)
+    try{
+      const digitModeActive = !!((window.appState && window.appState.kutAiX && window.appState.kutAiX.enabled));
+      if (digitModeActive && window.AutoTradeDigitAnalysis && typeof window.AutoTradeDigitAnalysis.analyze === 'function'){
+        const dRes = window.AutoTradeDigitAnalysis.analyze();
+        if (!dRes.allow){
+          const reason = dRes.reason || 'Digit analysis blocked';
+          aiLayer.lastBlockReason = reason;
+          if (dom.blockReasonDisplay) dom.blockReasonDisplay.textContent = reason;
+          updateTradeStatus("BLOCKED (Digits)", "bg-slate-700 text-slate-200");
+          logLine("[Digits] Blocked before proposal: " + reason + ` [score=${dRes.digitScore}]`);
+          updateAIGuardUI();
+          return;
+        }
+      }
+    }catch(e){ /* non-fatal */ }
+
+    // 3) Market + session risk analysis (independent of digits mode)
+    try{
+      if (window.AutoTradeMarketGuard && typeof window.AutoTradeMarketGuard.analyze === 'function'){
+        const mRes = window.AutoTradeMarketGuard.analyze();
+        if (!mRes.allow){
+          const reason = mRes.reason || 'Market/Risk guard blocked';
+          aiLayer.lastBlockReason = reason;
+          if (dom.blockReasonDisplay) dom.blockReasonDisplay.textContent = reason;
+          updateTradeStatus("BLOCKED (Market/Risk)", "bg-slate-700 text-slate-200");
+          logLine("[MarketGuard] Blocked before proposal: " + reason);
+          updateAIGuardUI();
+          if (mRes.cooldownMs){
+            aiLayer.cooldownExtraUntil = Math.max(aiLayer.cooldownExtraUntil, Date.now() + mRes.cooldownMs);
+          }
+          return;
+        }
+        // apply soft risk sizing when suggested
+        if (typeof mRes.riskMultiplier === 'number' && mRes.riskMultiplier > 0 && mRes.riskMultiplier < 1){
+          const scaled = Number(stake) * mRes.riskMultiplier;
+          if (Number.isFinite(scaled) && scaled > 0){
+            stake = Number(scaled.toFixed(2));
+          }
+        }
+      }
+    }catch(e){ /* non-fatal */ }
+
   } else {
     // If skipping guards, clear any last block reason shown
     if (dom.blockReasonDisplay) dom.blockReasonDisplay.textContent = "None (RuShXA bypass)";
@@ -12822,7 +12903,12 @@ document.addEventListener("DOMContentLoaded", () => {
       if (dom.xdigitsTuneMinOccurrences){ dom.xdigitsTuneMinOccurrences.addEventListener('change', ()=>{ appState.kutMilzAi.minOccurrences = Number(dom.xdigitsTuneMinOccurrences.value || 3); computeAndUpdateBias(); persistKutMilzState(); }); }
 
       if (dom.xdigitsPriceInfluence){ dom.xdigitsPriceInfluence.addEventListener('change', ()=>{ appState.kutMilzAi.priceInfluence = Number(dom.xdigitsPriceInfluence.value || 20); computeAndUpdateBias(); persistKutMilzState(); }); }
-      if (dom.xdigitsAutoConfirm){ dom.xdigitsAutoConfirm.addEventListener('change', ()=>{ appState.kutMilzAi.autoConfirmPrice = !!dom.xdigitsAutoConfirm.checked; if (dom.xdigitsAutoConfirmBtn) { dom.xdigitsAutoConfirmBtn.textContent = appState.kutMilzAi.autoConfirmPrice ? 'Auto: ON' : 'Auto: OFF'; dom.xdigitsAutoConfirmBtn.style.background = appState.kutMilzAi.autoConfirmPrice ? '#059669' : '#374151'; } persistKutMilzState(); }); }
+      if (dom.xdigitsAutoConfirm){ dom.xdigitsAutoConfirm.addEventListener('change', ()=>{ appState.kutMilzAi.autoConfirmPrice = !!dom.xdigitsAutoConfirm.checked; if (dom.xdigitsAutoConfirmBtn) { dom.xdigitsAutoConfirmBtn.textContent = appState.kutMilzAi.autoConfirmPrice ? 'Auto: ON' : 'Auto: OFF'; dom.xdigitsAutoConfirmBtn.style.background = appState.kutMilzAi.autoConfirmPrice ? '#059669' : '#374151'; } persistKutMilzState(); try{ updateDigitPredictionSummary(); // refresh UI immediately when user toggles auto-confirm
+        // If auto enabled and no confirmedPrice, seed from lastTick for convenience
+        if (appState.kutMilzAi.autoConfirmPrice && !(appState.kutMilzAi.confirmedPrice && typeof appState.kutMilzAi.confirmedPrice.price==='number')){
+          const p = (typeof appState.lastTick !== 'undefined' && appState.lastTick !== null) ? Number(appState.lastTick) : null;
+          if (p !== null){ try{ appState.kutMilzAi.confirmedPrice = { price: p, at: Date.now(), symbol: appState.symbol || document.getElementById('xdigits-market-options')?.value || null }; const confirmedEl = document.getElementById('xdigits-market-price-confirmed'); if (confirmedEl) confirmedEl.textContent = `Confirmed: ${p.toFixed(5)} @ ${new Date().toLocaleTimeString()}`; }catch(_){ } }
+        }}catch(_){ } }); }
     }catch(e){ console.error('Xdigits tuning wiring error', e); }
 
     dom.connectApiBtn?.addEventListener("click", () => {
