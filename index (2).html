@@ -11721,6 +11721,7 @@ function enterTrade(direction, stake, tradeSymbol = appState.symbol, skipGuards 
     now: Date.now()
   };
   if (!skipGuards){
+    // 1) Core AI guard (regime, volatility, overtrading)
     const decision = aiLayer.shouldAllowTrade(ctx);
     if (!decision.allow) {
       aiLayer.lastBlockReason = decision.reason || "AI blocked (enterTrade)";
@@ -11733,6 +11734,50 @@ function enterTrade(direction, stake, tradeSymbol = appState.symbol, skipGuards 
     if (decision.cooldownMs) {
       aiLayer.cooldownExtraUntil = Math.max(aiLayer.cooldownExtraUntil, Date.now() + decision.cooldownMs);
     }
+
+    // 2) Digits-focused analysis (only when KutAiX / DIGITS is active)
+    try{
+      const digitModeActive = !!((window.appState && window.appState.kutAiX && window.appState.kutAiX.enabled));
+      if (digitModeActive && window.AutoTradeDigitAnalysis && typeof window.AutoTradeDigitAnalysis.analyze === 'function'){
+        const dRes = window.AutoTradeDigitAnalysis.analyze();
+        if (!dRes.allow){
+          const reason = dRes.reason || 'Digit analysis blocked';
+          aiLayer.lastBlockReason = reason;
+          if (dom.blockReasonDisplay) dom.blockReasonDisplay.textContent = reason;
+          updateTradeStatus("BLOCKED (Digits)", "bg-slate-700 text-slate-200");
+          logLine("[Digits] Blocked before proposal: " + reason + ` [score=${dRes.digitScore}]`);
+          updateAIGuardUI();
+          return;
+        }
+      }
+    }catch(e){ /* non-fatal */ }
+
+    // 3) Market + session risk analysis (independent of digits mode)
+    try{
+      if (window.AutoTradeMarketGuard && typeof window.AutoTradeMarketGuard.analyze === 'function'){
+        const mRes = window.AutoTradeMarketGuard.analyze();
+        if (!mRes.allow){
+          const reason = mRes.reason || 'Market/Risk guard blocked';
+          aiLayer.lastBlockReason = reason;
+          if (dom.blockReasonDisplay) dom.blockReasonDisplay.textContent = reason;
+          updateTradeStatus("BLOCKED (Market/Risk)", "bg-slate-700 text-slate-200");
+          logLine("[MarketGuard] Blocked before proposal: " + reason);
+          updateAIGuardUI();
+          if (mRes.cooldownMs){
+            aiLayer.cooldownExtraUntil = Math.max(aiLayer.cooldownExtraUntil, Date.now() + mRes.cooldownMs);
+          }
+          return;
+        }
+        // apply soft risk sizing when suggested
+        if (typeof mRes.riskMultiplier === 'number' && mRes.riskMultiplier > 0 && mRes.riskMultiplier < 1){
+          const scaled = Number(stake) * mRes.riskMultiplier;
+          if (Number.isFinite(scaled) && scaled > 0){
+            stake = Number(scaled.toFixed(2));
+          }
+        }
+      }
+    }catch(e){ /* non-fatal */ }
+
   } else {
     // If skipping guards, clear any last block reason shown
     if (dom.blockReasonDisplay) dom.blockReasonDisplay.textContent = "None (RuShXA bypass)";
