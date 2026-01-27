@@ -19,10 +19,6 @@ Write-Output "Calibrating (platt + isotonic)"
 Write-Output "Export calibration JSON"
 . .venv\Scripts\python.exe trainer\export_calib_json.py --platt trainer\calib_platt.joblib --isotonic trainer\calib_iso.joblib --out trainer\calib_selected.json
 
-# Keep root-level calibration.json in sync so the browser can auto-load it
-Write-Output "Syncing calibration to root calibration.json"
-Copy-Item -Path 'trainer\calib_selected.json' -Destination 'calibration.json' -Force
-
 # Append audit log
 $now = (Get-Date).ToUniversalTime().ToString('o')
 $metrics = Get-Content -Raw trainer\metrics_prod.json | ConvertFrom-Json

@@ -8,11 +8,7 @@
 
     function addTick(tick){
       if(!tick) return;
-      const rawDigit = (typeof tick.digit === 'number')
-        ? (tick.digit|0)
-        : (Math.floor(Math.abs(Number(tick.price||0))) % 10);
-      // defensively clamp into [0,9] so bad upstream data can't corrupt arrays
-      const d = Math.max(0, Math.min(9, rawDigit));
+      const d = (typeof tick.digit === 'number') ? (tick.digit|0) : (Math.floor(Math.abs(Number(tick.price||0))) % 10);
       const entry = { digit: d, ts: tick.ts || Date.now(), price: tick.price };
       buffer.push(entry);
       counts[d]++;
@@ -76,14 +72,7 @@
 
       // volatility sensitivity: query MarketMemory if present
       let volImpact = 1.0;
-      try{
-        if(window.MarketMemory && typeof window.MarketMemory.getVolatility === 'function'){
-          const vRaw = window.MarketMemory.getVolatility();
-          // clamp volatility into [0,1] to avoid pathological scaling
-          const v = Math.max(0, Math.min(1, Number(vRaw) || 0));
-          volImpact = 1 + v;
-        }
-      }catch(e){}
+      try{ if(window.MarketMemory && typeof window.MarketMemory.getVolatility === 'function') volImpact = 1 + window.MarketMemory.getVolatility(); }catch(e){}
 
       // combine into final probability per digit based on sample
       const probs = new Array(10).fill(0);

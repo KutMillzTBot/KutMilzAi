@@ -9,7 +9,6 @@
       const el = document.createElement('div'); el.style.padding='8px'; el.style.background='rgba(0,0,0,0.6)'; el.style.color='#fff'; el.style.borderRadius='6px'; el.style.fontSize='13px'; el.innerText = i+': --'; list.appendChild(el); items.push(el);
     }
     const conf = document.createElement('div'); conf.style.marginTop='8px'; conf.style.color='#fff'; conf.innerText='Confidence: --'; container.appendChild(conf);
-    const topLine = document.createElement('div'); topLine.style.marginTop='4px'; topLine.style.color='#e5e7eb'; topLine.style.fontSize='12px'; topLine.innerText='Top digits: --'; container.appendChild(topLine);
 
     function update(state){
       try{
@@ -20,23 +19,10 @@
         }
         if(probs){ 
           const threshold = (state && state.digit && typeof state.digit.thresholdDigit === 'number') ? state.digit.thresholdDigit : ((state && state.threshold && typeof state.threshold === 'number') ? state.threshold : null);
-          // update per-digit rows in fixed 0-9 order
           for(let i=0;i<10;i++){ 
             const txt = i+': '+(Math.round((probs[i]||0)*10000)/100)+'%';
             if(threshold === i) items[i].innerText = txt + '  ← THRESH'; else items[i].innerText = txt;
-          }
-          // build a sorted summary line so the trader can see best digits at a glance
-          try{
-            const ranked = probs.map((p,i)=>({p: Number(p)||0, i}))
-              .sort((a,b)=>b.p-a.p)
-              .slice(0,3);
-            const summary = ranked.map(r=> `${r.i} (${(r.p*100).toFixed(1)}%)`).join('  ·  ');
-            topLine.innerText = ranked.length ? ('Top digits: '+summary) : 'Top digits: --';
-          }catch(_){
-            topLine.innerText = 'Top digits: --';
-          }
-        } else {
-          topLine.innerText = 'Top digits: --';
+          } 
         }
         conf.innerText = 'Confidence: '+Math.round(confidence*100)+'%';
       }catch(e){}
