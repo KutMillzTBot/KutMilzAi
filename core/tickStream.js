@@ -3,7 +3,16 @@
   const TickStream = (function(){
     const ticks = []; // {price, ts, digit?}
     const subscribers = new Set();
-    const maxHistory = 2000;
+    // allow max history to be tuned from the outside for different environments
+    const maxHistory = (function(){
+      try{
+        if(typeof window.BOT_TICKSTREAM_MAX_HISTORY !== 'undefined'){
+          const v = Number(window.BOT_TICKSTREAM_MAX_HISTORY);
+          if(Number.isFinite(v) && v > 100) return Math.floor(v);
+        }
+      }catch(e){}
+      return 2000;
+    })();
     const pendingForMemory = [];
     let memoryFlushHandle = null;
 
@@ -37,11 +46,20 @@
                   while(pendingForMemory.length){ window.MarketMemory.addTick(pendingForMemory.shift()); }
                   clearInterval(memoryFlushHandle); memoryFlushHandle = null;
                 }
-              }catch(e){}
+              }catch(e){
+                // surface MarketMemory issues in debug mode without crashing prod
+                if(window && window.BOT_DEBUG){
+                  try{ console.warn('[TickStream] MarketMemory flush failed', e); }catch(_){}
+                }
+              }
             }, 500);
           }
         }
-      }catch(e){}
+      }catch(e){
+        if(window && window.BOT_DEBUG){
+          try{ console.warn('[TickStream] MarketMemory update failed', e); }catch(_){}
+        }
+      }
     }
 
     function getRecent(n=100){ return ticks.slice(-n); }
