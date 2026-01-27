@@ -1,0 +1,8 @@
+__pycache__/
+.venv/
+*.joblib
+*.pyc
+*.pkl
+.env
+.env.*
+data/
