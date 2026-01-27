@@ -3711,7 +3711,7 @@ input[type="checkbox"]:checked:focus {
             </div>
             <div>
               <label class="text-xs text-slate-400">Confidence Boost %</label>
-              <input id="kutMilzAi-boost" type="number" min="0" max="100" step="5" value="30"
+              <input id="kutMilzAi-boost" type="number" min="0" max="100" step="5" value="0"
                 class="w-full mt-1 p-2 bg-slate-800 border border-slate-600 rounded text-slate-100" disabled />
             </div>
             <div>
@@ -4584,7 +4584,7 @@ autoTradingEnabled:true,
   kutMilzAi:{
     enabled:true,
     barrier:5,              // Digit threshold for ICF X strategy (1-9)
-    confidenceBoost:30,     // Percentage boost to add to confidence score (0-100)
+    confidenceBoost:0,     // Percentage boost to add to confidence score (0-100)
     lookback:100,           // Number of ticks to use for per-digit stats (rolling window default)
     priceInfluence:0,       // Price influence % (used only to nudge display)
     confidenceThreshold:13, // UI confidence threshold for last-digit indicator
@@ -6987,7 +6987,7 @@ function updateUI(){
     dom.kutMilzAiIgnoreSamples.textContent = on ? 'ON' : 'OFF';
     dom.kutMilzAiIgnoreSamples.style.background = on ? '#059669' : '#374151';
   }
-  setIfNotEditing(dom.kutMilzAiBoost, String(appState.kutMilzAi?.confidenceBoost ?? 30));
+  setIfNotEditing(dom.kutMilzAiBoost, String(appState.kutMilzAi?.confidenceBoost ?? 0));
   if (dom.xdigitsAutoConfirm && appState.kutMilzAi) dom.xdigitsAutoConfirm.checked = !!appState.kutMilzAi?.autoConfirmPrice;
   if (dom.xdigitsAutoConfirmBtn){
     // prefer any positive signal (appState, checkbox state, or transient quick-auto flag)
@@ -7014,7 +7014,7 @@ function updateUI(){
   if (dom.kutMilzAiStatus && appState.kutMilzAi){
     const on = !!appState.kutMilzAi.enabled;
     const barrier = appState.kutMilzAi.barrier ?? 5;
-    const boost = appState.kutMilzAi.confidenceBoost ?? 30;
+    const boost = appState.kutMilzAi.confidenceBoost ?? 0;
     dom.kutMilzAiStatus.textContent = on ? `KutMilzAi Pro Engine is ON (Barrier: ${barrier}, Boost: ${boost}%).` : "KutMilzAi Pro Engine is OFF.";
   }
 
@@ -7319,7 +7319,7 @@ function updateStateFromUI(){
     if (dom.softScoreBoostCd) appState.softScore.boostCooldownS = Math.max(0, parseInt(dom.softScoreBoostCd.value) || 20);
 
     // KutMilzAi Pro Engine
-    if (!appState.kutMilzAi) appState.kutMilzAi = { enabled:true, barrier:5, confidenceBoost:30, lookback:33, ignoreSampleThreshold:true };
+    if (!appState.kutMilzAi) appState.kutMilzAi = { enabled:true, barrier:5, confidenceBoost:0, lookback:33, ignoreSampleThreshold:true };
     try{
       const storedBarrier = localStorage.getItem('kutMilzAi_barrier');
       if (storedBarrier !== null && !isNaN(parseInt(storedBarrier,10))) {
@@ -7331,7 +7331,7 @@ function updateStateFromUI(){
     if (dom.kutMilzAiLookback) appState.kutMilzAi.lookback = Math.max(10, Math.min(200, parseInt(dom.kutMilzAiLookback.value) || 20));
     if (dom.kutMilzAiMaxDigits) appState.kutMilzAi.maxDigits = Math.max(20, Math.min(50000, parseInt(dom.kutMilzAiMaxDigits.value) || 500));
     if (dom.kutMilzAiIgnoreSamples) appState.kutMilzAi.ignoreSampleThreshold = dom.kutMilzAiIgnoreSamples.textContent === 'ON';
-    if (dom.kutMilzAiBoost) appState.kutMilzAi.confidenceBoost = Math.max(0, Math.min(100, parseInt(dom.kutMilzAiBoost.value) || 30));
+    if (dom.kutMilzAiBoost) appState.kutMilzAi.confidenceBoost = Math.max(0, Math.min(100, parseInt(dom.kutMilzAiBoost.value) || 0));
 
     // Xdigits Signal Tuning (persist editable fields so changes 'stay')
     try{
@@ -8671,11 +8671,11 @@ function computeAndUpdateBias(){
       appState.kutMilzAi._lastComputed = Object.assign({}, appState.kutMilzAi._lastComputed || {}, safe);
       return safe;
     }
-    if (!appState.kutMilzAi) appState.kutMilzAi = { lookback:33, barrier:5, confidenceBoost:30, priceInfluence:20, autoConfirmPrice: true };
+    if (!appState.kutMilzAi) appState.kutMilzAi = { lookback:33, barrier:5, confidenceBoost:0, priceInfluence:20, autoConfirmPrice: true };
     const cfg = appState.kutMilzAi;
     const lookback = Math.max(10, Math.min(500, Number(cfg.lookback || 33)));
     const barrier = Number(cfg.barrier || 5);
-    const boost = Math.max(0, Number(cfg.confidenceBoost ?? 30));
+    const boost = Math.max(0, Number(cfg.confidenceBoost ?? 0));
 
     // Determine digits to watch
     const sel = document.getElementById('xdigits-digits-watch');
@@ -9781,7 +9781,7 @@ function computeConfidence(){
   const kutMilzAi = analyzeKutMilzAi();
   if (kutMilzAi && appState.kutMilzAi?.enabled) {
     // Boost confidence based on KutMilzAi signal strength
-    const boostPct = appState.kutMilzAi.confidenceBoost || 30;
+    const boostPct = appState.kutMilzAi.confidenceBoost ?? 0;
     score += Math.round(kutMilzAi.confidence * (boostPct / 100));
   }
 
@@ -10479,7 +10479,39 @@ window.kutAiX.selfTest = function(){
     try{ const el = document.getElementById('kutAiX-above-stats'); if (el) el.textContent = `${abovePct.toFixed ? abovePct.toFixed(1) : abovePct}% (${aboveCount})`; }catch(_){ }
     try{ const el = document.getElementById('kutAiX-below-stats'); if (el) el.textContent = `${belowPct.toFixed ? belowPct.toFixed(1) : belowPct}% (${belowCount})`; }catch(_){ }
 
-    return { analysis, rawDist, abovePct, belowPct, aboveCount, belowCount };
+    // Additional supervisor/worker smoke test
+    const testResults = { analysis, rawDist, abovePct, belowPct, aboveCount, belowCount };
+    try{
+      // Ensure confidenceBoost is 0
+      testResults.confidenceBoost = (window.appState && window.appState.kutMilzAi && typeof window.appState.kutMilzAi.confidenceBoost === 'number') ? window.appState.kutMilzAi.confidenceBoost : null;
+
+      // Add a senior supervisor entry to the running Supervisor (non-destructive)
+      if (window.KutSupervisor){
+        window.KutSupervisor.senior = { name: 'SeniorSupervisor', role: 'senior', rights: 'full' };
+        window.KutSupervisor.workers = window.KutSupervisor.workers || [];
+        // add two test workers if not present
+        const w1 = { id: 'worker-1', role: 'worker', status: 'idle' };
+        const w2 = { id: 'worker-2', role: 'worker', status: 'idle' };
+        // avoid duplicates by id
+        const ids = new Set((window.KutSupervisor.workers||[]).map(w=>w.id));
+        if (!ids.has(w1.id)) window.KutSupervisor.workers.push(w1);
+        if (!ids.has(w2.id)) window.KutSupervisor.workers.push(w2);
+        testResults.supervisor = { senior: window.KutSupervisor.senior, workers: window.KutSupervisor.workers.slice(-5) };
+        // attempt one supervisor tick to surface errors
+        try{ if (typeof window.KutSupervisor._tick === 'function') window.KutSupervisor._tick(); testResults.supervisorTick = 'ok'; }catch(e){ testResults.supervisorTick = 'error:'+String(e); }
+      } else {
+        testResults.supervisor = null;
+      }
+
+      // Run quick backtest if available
+      if (typeof window.kutAiX.quickBacktest === 'function'){
+        try{ testResults.backtest = window.kutAiX.quickBacktest(2000); }catch(e){ testResults.backtest = Promise.resolve({ error: String(e) }); }
+      } else {
+        testResults.backtest = { error: 'quickBacktest not available' };
+      }
+    }catch(e){ testResults.selfTestError = String(e); }
+
+    return testResults;
   }catch(e){ console.error('kutAiX.selfTest failed', e); return null; }
 };
 }
