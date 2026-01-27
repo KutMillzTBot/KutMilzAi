@@ -1,0 +1,26 @@
+# Node and build artifacts
+node_modules/
+package-lock.json
+yarn.lock
+dist/
+build/
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.env
+
+# Editor
+.vscode/
+.DS_Store
+
+# Trainer artifacts
+trainer/*.joblib
+trainer/*.csv
+trainer/*.json
+
+# Logs
+*.log
