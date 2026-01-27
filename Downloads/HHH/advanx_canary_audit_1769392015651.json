@@ -1,6 +1,0 @@
-{
-  "id": "advanx_canary_audit_1769392015651",
-  "created": 1769392015651,
-  "canaryPct": 5,
-  "notes": "Placeholder canary audit file to avoid 404 during local testing. Replace with real audit JSON if needed."
-}

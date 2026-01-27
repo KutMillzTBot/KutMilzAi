@@ -1,9 +1,0 @@
-{
-  "python.defaultInterpreterPath": "${workspaceFolder}\\.venv\\Scripts\\python.exe",
-  "python.analysis.indexing": true,
-  "python.analysis.packageIndexDepths": {},
-  // Ensure .py files are treated as Python (prevents C/C++ IntelliSense parsing them)
-  "files.associations": {
-    "*.py": "python"
-  }
-}
